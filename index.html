@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>BLIP — Tap Fast</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Space+Mono:wght@400;700&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #12121a;
+    --accent: #00ffcc;
+    --danger: #ff3366;
+    --warn: #ffcc00;
+    --text: #e8e8f0;
+    --muted: #44445a;
+  }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.08) 2px,
+      rgba(0,0,0,0.08) 4px
+    );
+    pointer-events: none;
+    z-index: 100;
+  }
+
+  #app {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+
+  /* ── SCREENS ── */
+  .screen {
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    padding: 2rem;
+    text-align: center;
+  }
+  .screen.active { display: flex; }
+
+  /* ── START SCREEN ── */
+  #start-screen h1 {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: clamp(5rem, 22vw, 9rem);
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    text-shadow: 0 0 30px rgba(0,255,204,0.5), 0 0 60px rgba(0,255,204,0.2);
+    line-height: 1;
+    animation: flicker 4s infinite;
+  }
+
+  @keyframes flicker {
+    0%,95%,100% { opacity: 1; }
+    96% { opacity: 0.6; }
+    97% { opacity: 1; }
+    98% { opacity: 0.4; }
+  }
+
+  #start-screen p {
+    margin-top: 0.5rem;
+    font-size: 0.85rem;
+    color: var(--muted);
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+  }
+
+  #start-screen .tagline {
+    margin-top: 2rem;
+    color: var(--text);
+    font-size: 1rem;
+    line-height: 1.7;
+  }
+
+  .btn {
+    margin-top: 2.5rem;
+    padding: 1rem 3rem;
+    background: transparent;
+    border: 2px solid var(--accent);
+    color: var(--accent);
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 2rem;
+    letter-spacing: 0.15em;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+    transition: color 0.2s;
+  }
+  .btn::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--accent);
+    transform: translateX(-100%);
+    transition: transform 0.2s;
+    z-index: -1;
+  }
+  .btn:active::before, .btn:hover::before { transform: translateX(0); }
+  .btn:active, .btn:hover { color: var(--bg); }
+
+  /* ── GAME SCREEN ── */
+  #game-screen {
+    position: relative;
+    background: var(--bg);
+  }
+
+  #hud {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    padding: 1.2rem 1.5rem 0;
+    z-index: 10;
+  }
+
+  .hud-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .hud-label {
+    font-size: 0.55rem;
+    letter-spacing: 0.2em;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+  .hud-val {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 2.2rem;
+    line-height: 1;
+    color: var(--text);
+  }
+  #score-val { color: var(--accent); }
+  #timer-val { color: var(--warn); }
+  #timer-val.urgent { color: var(--danger); animation: pulse 0.4s infinite alternate; }
+
+  @keyframes pulse { from { opacity: 1; } to { opacity: 0.4; } }
+
+  #arena {
+    width: 100%;
+    height: 100%;
+    position: relative;
+  }
+
+  /* ── TARGET ── */
+  .target {
+    position: absolute;
+    border-radius: 50%;
+    cursor: pointer;
+    transform: translate(-50%, -50%) scale(0);
+    animation: pop-in 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Bebas Neue', sans-serif;
+    color: var(--bg);
+    font-size: 1.4rem;
+    letter-spacing: 0.05em;
+  }
+
+  @keyframes pop-in {
+    to { transform: translate(-50%, -50%) scale(1); }
+  }
+
+  .target.shrinking {
+    animation: pop-in 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) forwards,
+               shrink linear forwards;
+  }
+
+  @keyframes shrink {
+    from { opacity: 1; }
+    to { opacity: 0.2; }
+  }
+
+  .target-normal {
+    background: var(--accent);
+    box-shadow: 0 0 20px rgba(0,255,204,0.6), 0 0 50px rgba(0,255,204,0.2);
+  }
+
+  .target-bonus {
+    background: var(--warn);
+    box-shadow: 0 0 20px rgba(255,204,0,0.6);
+  }
+
+  .target-bomb {
+    background: var(--danger);
+    box-shadow: 0 0 20px rgba(255,51,102,0.6);
+    color: white;
+  }
+
+  /* ── HIT FLASH ── */
+  .hit-flash {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 50;
+    animation: flash 0.15s ease-out forwards;
+  }
+  @keyframes flash {
+    from { opacity: 0.25; }
+    to { opacity: 0; }
+  }
+  .hit-flash.good { background: var(--accent); }
+  .hit-flash.miss { background: var(--danger); }
+
+  /* ── SCORE POP ── */
+  .score-pop {
+    position: fixed;
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 2rem;
+    pointer-events: none;
+    z-index: 60;
+    animation: score-fly 0.7s ease-out forwards;
+  }
+  @keyframes score-fly {
+    from { transform: translateY(0); opacity: 1; }
+    to { transform: translateY(-80px); opacity: 0; }
+  }
+
+  /* ── COMBO BANNER ── */
+  #combo-banner {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 4rem;
+    color: var(--warn);
+    text-shadow: 0 0 30px rgba(255,204,0,0.8);
+    pointer-events: none;
+    opacity: 0;
+    letter-spacing: 0.1em;
+    transition: none;
+    z-index: 20;
+  }
+  #combo-banner.show {
+    animation: combo-pop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  }
+  @keyframes combo-pop {
+    0% { opacity: 1; transform: translate(-50%, -50%) scale(0.5); }
+    60% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(1); }
+  }
+
+  /* ── LIVES ── */
+  #lives-display {
+    display: flex;
+    gap: 6px;
+  }
+  .life-pip {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    background: var(--danger);
+    box-shadow: 0 0 8px rgba(255,51,102,0.8);
+    transition: background 0.2s, box-shadow 0.2s;
+  }
+  .life-pip.lost {
+    background: var(--muted);
+    box-shadow: none;
+  }
+
+  /* ── END SCREEN ── */
+  #end-screen h2 {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: clamp(3rem, 14vw, 6rem);
+    color: var(--danger);
+    text-shadow: 0 0 30px rgba(255,51,102,0.5);
+    letter-spacing: 0.1em;
+  }
+
+  #final-score {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: clamp(5rem, 22vw, 10rem);
+    color: var(--accent);
+    line-height: 1;
+    text-shadow: 0 0 40px rgba(0,255,204,0.4);
+  }
+
+  #end-screen .sub {
+    font-size: 0.8rem;
+    color: var(--muted);
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+  }
+
+  #best-label {
+    margin-top: 0.5rem;
+    font-size: 0.9rem;
+    color: var(--warn);
+    letter-spacing: 0.1em;
+  }
+
+  .stats-row {
+    margin-top: 1.5rem;
+    display: flex;
+    gap: 2rem;
+  }
+  .stat {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .stat-n {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 2rem;
+    color: var(--text);
+  }
+  .stat-l {
+    font-size: 0.6rem;
+    color: var(--muted);
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+  }
+
+  /* ── COUNTDOWN ── */
+  #countdown {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(10,10,15,0.9);
+    z-index: 200;
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 18vw;
+    color: var(--accent);
+    text-shadow: 0 0 60px rgba(0,255,204,0.5);
+    animation: count-pop 0.4s cubic-bezier(0.34,1.56,0.64,1);
+  }
+  @keyframes count-pop {
+    from { transform: scale(0.2); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- START -->
+  <div id="start-screen" class="screen active">
+    <h1>BLIP</h1>
+    <p>tap fast · tap smart</p>
+    <div class="tagline">
+      Tap the glowing circles.<br>
+      Avoid the 💣 bombs.<br>
+      Grab the ⭐ bonus targets.
+    </div>
+    <button class="btn" onclick="startCountdown()">PLAY</button>
+  </div>
+
+  <!-- GAME -->
+  <div id="game-screen" class="screen">
+    <div id="hud">
+      <div class="hud-box">
+        <div class="hud-label">Score</div>
+        <div class="hud-val" id="score-val">0</div>
+      </div>
+      <div class="hud-box">
+        <div class="hud-label">Lives</div>
+        <div id="lives-display"></div>
+      </div>
+      <div class="hud-box">
+        <div class="hud-label">Time</div>
+        <div class="hud-val" id="timer-val">30</div>
+      </div>
+    </div>
+    <div id="arena">
+      <div id="combo-banner"></div>
+    </div>
+  </div>
+
+  <!-- END -->
+  <div id="end-screen" class="screen">
+    <h2>GAME OVER</h2>
+    <div class="sub">your score</div>
+    <div id="final-score">0</div>
+    <div id="best-label"></div>
+    <div class="stats-row">
+      <div class="stat"><div class="stat-n" id="stat-hits">0</div><div class="stat-l">Hits</div></div>
+      <div class="stat"><div class="stat-n" id="stat-misses">0</div><div class="stat-l">Misses</div></div>
+      <div class="stat"><div class="stat-n" id="stat-combo">0</div><div class="stat-l">Best Combo</div></div>
+    </div>
+    <button class="btn" onclick="startCountdown()">RETRY</button>
+  </div>
+
+</div>
+
+<script>
+const GAME_DURATION = 30;
+const MAX_LIVES = 3;
+const SAFE_TOP = 100; // px below HUD
+
+let score = 0, lives = 0, timeLeft = 0;
+let combo = 0, bestCombo = 0, hits = 0, misses = 0;
+let gameActive = false;
+let timerInterval = null;
+let spawnTimeout = null;
+let currentTarget = null;
+let disappearTimeout = null;
+let highScore = parseInt(localStorage.getItem('blip_hs') || '0');
+let level = 1;
+
+function show(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+function startCountdown() {
+  show('game-screen');
+  gameActive = false;
+  clearAll();
+  score = 0; lives = MAX_LIVES; timeLeft = GAME_DURATION;
+  combo = 0; bestCombo = 0; hits = 0; misses = 0; level = 1;
+  updateHUD();
+  renderLives();
+
+  let count = 3;
+  const el = document.createElement('div');
+  el.id = 'countdown';
+  el.textContent = count;
+  document.body.appendChild(el);
+
+  const tick = () => {
+    count--;
+    if (count <= 0) {
+      el.remove();
+      startGame();
+    } else {
+      el.style.animation = 'none';
+      void el.offsetWidth;
+      el.style.animation = 'count-pop 0.4s cubic-bezier(0.34,1.56,0.64,1)';
+      el.textContent = count;
+      setTimeout(tick, 800);
+    }
+  };
+  setTimeout(tick, 800);
+}
+
+function startGame() {
+  gameActive = true;
+  timerInterval = setInterval(tick, 1000);
+  scheduleTarget();
+}
+
+function tick() {
+  timeLeft--;
+  updateHUD();
+  if (timeLeft <= 5) {
+    document.getElementById('timer-val').classList.add('urgent');
+  }
+  if (timeLeft <= 0) endGame();
+  // Speed up every 8 seconds
+  level = Math.floor((GAME_DURATION - timeLeft) / 8) + 1;
+}
+
+function updateHUD() {
+  document.getElementById('score-val').textContent = score;
+  document.getElementById('timer-val').textContent = Math.max(0, timeLeft);
+}
+
+function renderLives() {
+  const el = document.getElementById('lives-display');
+  el.innerHTML = '';
+  for (let i = 0; i < MAX_LIVES; i++) {
+    const pip = document.createElement('div');
+    pip.className = 'life-pip' + (i >= lives ? ' lost' : '');
+    el.appendChild(pip);
+  }
+}
+
+function clearAll() {
+  clearInterval(timerInterval);
+  clearTimeout(spawnTimeout);
+  clearTimeout(disappearTimeout);
+  timerInterval = spawnTimeout = disappearTimeout = null;
+  document.getElementById('arena').querySelectorAll('.target').forEach(t => t.remove());
+  currentTarget = null;
+  document.getElementById('timer-val').classList.remove('urgent');
+}
+
+function spawnDelay() {
+  // Faster spawns at higher levels
+  const base = 900 - level * 80;
+  return Math.max(300, base) + Math.random() * 200;
+}
+
+function targetLifetime() {
+  // Targets disappear faster at higher levels
+  const base = 1800 - level * 150;
+  return Math.max(700, base);
+}
+
+function scheduleTarget() {
+  if (!gameActive) return;
+  spawnTimeout = setTimeout(spawnTarget, spawnDelay());
+}
+
+function spawnTarget() {
+  if (!gameActive) return;
+
+  const arena = document.getElementById('arena');
+  const W = arena.clientWidth;
+  const H = arena.clientHeight;
+
+  // Determine type
+  const roll = Math.random();
+  const isBomb = roll < 0.18 + level * 0.02;
+  const isBonus = !isBomb && roll > 0.7;
+
+  const size = isBomb ? 70 : isBonus ? 80 : 90 - level * 4;
+  const clampedSize = Math.max(55, size);
+
+  const x = Math.random() * (W - clampedSize - 20) + clampedSize / 2 + 10;
+  const y = Math.random() * (H - SAFE_TOP - clampedSize - 20) + SAFE_TOP + clampedSize / 2;
+
+  const t = document.createElement('div');
+  t.className = 'target ' + (isBomb ? 'target-bomb' : isBonus ? 'target-bonus' : 'target-normal');
+  t.style.width = clampedSize + 'px';
+  t.style.height = clampedSize + 'px';
+  t.style.left = x + 'px';
+  t.style.top = y + 'px';
+  t.innerHTML = isBomb ? '💣' : isBonus ? '⭐' : '';
+
+  const lifetime = targetLifetime();
+  t.style.animationDuration = `0.2s, ${lifetime}ms`;
+  t.classList.add('shrinking');
+
+  t.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    hitTarget(t, isBomb, isBonus, x, y);
+  });
+
+  arena.appendChild(t);
+  currentTarget = t;
+
+  // Auto-miss if not tapped
+  disappearTimeout = setTimeout(() => {
+    if (t.parentNode) {
+      t.remove();
+      if (!isBomb) onMiss();
+      scheduleTarget();
+    }
+  }, lifetime);
+}
+
+function hitTarget(el, isBomb, isBonus, x, y) {
+  if (!gameActive) return;
+  clearTimeout(disappearTimeout);
+  el.remove();
+  currentTarget = null;
+
+  if (isBomb) {
+    flashScreen('miss');
+    combo = 0;
+    lives--;
+    renderLives();
+    showScorePop(x, y, '-BOMB', '#ff3366');
+    if (lives <= 0) { endGame(); return; }
+  } else {
+    const pts = isBonus ? 5 + combo : 1 + Math.floor(combo / 3);
+    score += pts;
+    combo++;
+    hits++;
+    if (combo > bestCombo) bestCombo = combo;
+    updateHUD();
+    flashScreen('good');
+    showScorePop(x, y, '+' + pts, isBonus ? '#ffcc00' : '#00ffcc');
+    if (combo > 0 && combo % 5 === 0) showCombo(combo + 'x COMBO!');
+  }
+
+  scheduleTarget();
+}
+
+function onMiss() {
+  if (!gameActive) return;
+  combo = 0;
+  misses++;
+}
+
+function flashScreen(type) {
+  const f = document.createElement('div');
+  f.className = `hit-flash ${type}`;
+  document.body.appendChild(f);
+  f.addEventListener('animationend', () => f.remove());
+}
+
+function showScorePop(x, y, text, color) {
+  const p = document.createElement('div');
+  p.className = 'score-pop';
+  p.style.left = x + 'px';
+  p.style.top = (y - 20) + 'px';
+  p.style.color = color;
+  p.textContent = text;
+  document.body.appendChild(p);
+  p.addEventListener('animationend', () => p.remove());
+}
+
+function showCombo(text) {
+  const el = document.getElementById('combo-banner');
+  el.textContent = text;
+  el.classList.remove('show');
+  void el.offsetWidth;
+  el.classList.add('show');
+}
+
+function endGame() {
+  gameActive = false;
+  clearAll();
+
+  const isNewBest = score > highScore;
+  if (isNewBest) {
+    highScore = score;
+    localStorage.setItem('blip_hs', highScore);
+  }
+
+  document.getElementById('final-score').textContent = score;
+  document.getElementById('stat-hits').textContent = hits;
+  document.getElementById('stat-misses').textContent = misses;
+  document.getElementById('stat-combo').textContent = bestCombo;
+  document.getElementById('best-label').textContent = isNewBest
+    ? '🏆 NEW HIGH SCORE!'
+    : `Best: ${highScore}`;
+
+  show('end-screen');
+}
+
+// Tap outside target = miss (only during game)
+document.getElementById('arena').addEventListener('pointerdown', () => {
+  if (!gameActive || !currentTarget) return;
+  // touched empty space
+  combo = 0;
+  misses++;
+  flashScreen('miss');
+});
+</script>
+</body>
+</html>
